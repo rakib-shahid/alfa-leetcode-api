@@ -9,6 +9,7 @@ from selenium.webdriver.support import expected_conditions as EC
 import time
 import pyotp
 import json
+from urllib.parse import urlparse
 import shutil
 
 chrome_driver_path = shutil.which("chromedriver")
@@ -47,9 +48,7 @@ try:
     github_login.click()
     print("Navigated to GitHub login...")
 
-    time.sleep(2)
-
-    driver.find_element(By.ID, "login_field").send_keys(GITHUB_EMAIL)
+    WebDriverWait(driver, 20).until(EC.presence_of_element_located((By.ID, "login_field"))).send_keys(GITHUB_EMAIL)
     driver.find_element(By.ID, "password").send_keys(GITHUB_PASSWORD)
     driver.find_element(By.NAME, "commit").click()
     print("Submitted GitHub login form...")
@@ -58,8 +57,16 @@ try:
     if "two-factor" in driver.current_url:
         print("2FA required. Entering placeholder OTP...")
         try:
-            otp_input = driver.find_element(By.ID, "app_totp")
+            # GitHub may open passkey/mobile 2FA first; the authenticator-code page is /sessions/two-factor/app
+            if "/two-factor/app" not in driver.current_url:
+                driver.get("https://github.com/sessions/two-factor/app")
+            print("2FA page:", urlparse(driver.current_url).path)
+            otp_input = WebDriverWait(driver, 10).until(EC.presence_of_element_located(
+                (By.CSS_SELECTOR, '#app_totp, input[name="app_otp"], input[autocomplete="one-time-code"]')))
             otp_input.send_keys(totp.now())
+            time.sleep(3)
+            if "/two-factor" in driver.current_url:  # no auto-submit
+                otp_input.submit()
 
             # submit_btn = driver.find_element(
             #     By.XPATH, "//button[contains(text(), 'Verify')]"
@@ -71,7 +78,10 @@ try:
     else:
         print("No 2FA required.")
 
+    deadline = time.time() + 120
     while "github.com" in driver.current_url:
+        if time.time() > deadline:
+            raise RuntimeError(f"stuck on GitHub page {urlparse(driver.current_url).path}")
         time.sleep(1)
 
     print("Login complete. Current URL:", driver.current_url)
@@ -84,7 +94,7 @@ try:
         json.dump(relevant, f)
 
 except Exception as e:
-    traceback.print_exc()
+    print(traceback.format_exc())  # stdout: the API only logs stderr when the script fails
 
 finally:
     print("Done. Exiting...")
