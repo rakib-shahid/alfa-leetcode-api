@@ -6,6 +6,7 @@ query getACSubmissions ($username: String!, $limit: Int) {
         timestamp
         statusDisplay
         lang
+        id
     }
 }`;
 
